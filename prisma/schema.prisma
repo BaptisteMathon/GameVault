@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// -----------------------------------------------------------------------------
+// MODÈLES NEXTAUTH (Authentification)
+// -----------------------------------------------------------------------------
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  bio           String?   @db.Text
+  createdAt     DateTime  @default(now())
+  
+  accounts      Account[]
+  sessions      Session[]
+  libraries     Library[]
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// -----------------------------------------------------------------------------
+// MODÈLES MÉTIER (GameVault)
+// -----------------------------------------------------------------------------
+
+model Library {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  color       String?  // Optionnel: pour personnaliser l'UI de la bibliothèque
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  userId      String
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  games       LibraryGame[]
+
+  @@index([userId])
+}
+
+model Platform {
+  id    String @id @default(cuid())
+  name  String @unique // ex: "PlayStation 5", "PC"
+  slug  String @unique // ex: "ps5", "pc"
+
+  libraryGames LibraryGame[]
+}
+
+model Store {
+  id    String @id @default(cuid())
+  name  String @unique // ex: "Steam", "Epic Games"
+  slug  String @unique // ex: "steam", "epic-games"
+
+  libraryGames LibraryGame[]
+}
+
+// Notre table Cache pour les jeux (évite de requêter l'API externe pour l'affichage)
+model Game {
+  id          String   @id @default(cuid())
+  externalId  Int      @unique // L'ID du jeu sur l'API IGDB
+  title       String
+  coverUrl    String?
+  firstReleaseDate DateTime? // Pratique pour le tri
+
+  libraryGames LibraryGame[]
+}
+
+// Table pivot : Un jeu précis, sur une plateforme précise, dans une bibliothèque précise
+model LibraryGame {
+  id         String     @id @default(cuid())
+  libraryId  String
+  gameId     String
+  platformId String
+  storeId    String?    // Optionnel: un jeu PS5 n'a pas forcément de "Store" comme sur PC
+  status     GameStatus @default(BACKLOG)
+  addedAt    DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  library  Library  @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+  game     Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  platform Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  store    Store?   @relation(fields: [storeId], references: [id], onDelete: SetNull)
+
+  // On empêche d'ajouter le même jeu sur la même plateforme deux fois dans la même bibliothèque
+  @@unique([libraryId, gameId, platformId])
+  @@index([libraryId])
+  @@index([gameId])
+}
+
+enum GameStatus {
+  BACKLOG
+  PLAYING
+  FINISHED
+  DROPPED
+  REPLAYING
+}
